@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============= AUTHENTIFICATION ADMIN =============
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  role         String   @default("VIEWER") // SUPER_ADMIN, ADMIN, VIEWER
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============= SOURCES (Projets clients) =============
+
+model Source {
+  id          String  @id @default(cuid())
+  name        String  @unique // "ExclusiveHub" | "SocialNetworkArmy"
+  slug        String  @unique // "exclusivehub" | "socialnetworkarmy"
+  description String?
+
+  // API Authentication
+  apiKey    String  @unique
+  apiSecret String? // Secret optionnel pour signature
+
+  // Configuration
+  webhookUrl String? // URL webhook du projet (pour callback)
+  isActive   Boolean @default(true)
+
+  // Relations
+  payments Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============= PAIEMENTS =============
+
+model Payment {
+  id String @id @default(cuid())
+
+  // Identification unique (pour idempotence)
+  externalId     String // ID du paiement dans le projet source
+  idempotencyKey String @unique // sourceSlug_externalId
+
+  // Source
+  sourceId String
+  source   Source @relation(fields: [sourceId], references: [id])
+
+  // Montants
+  amountUsd      Decimal // Montant en USD
+  amountCrypto   Decimal // Montant en crypto
+  cryptoCurrency String // BTC, ETH, EUR, USD
+  exchangeRate   Decimal // Taux de change au moment du paiement
+
+  // Utilisateur
+  userEmail String?
+  userId    String? // ID utilisateur dans le projet source
+
+  // Produit
+  productType String // SUBSCRIPTION, LICENSE, MEDIA_PURCHASE, PPV_UNLOCK, TIP, PROXY, OTHER
+  productName String? // Nom lisible du produit
+
+  // Blockchain
+  walletAddress   String? // Adresse wallet de reception
+  transactionHash String? // Hash de la transaction blockchain
+
+  // Statut
+  status        String   @default("PENDING") // PENDING, CONFIRMING, COMPLETED, FAILED, EXPIRED, REFUNDED, CANCELLED
+  statusHistory StatusChange[]
+
+  // Dates
+  paymentDate DateTime // Date/heure du paiement
+  confirmedAt DateTime? // Date de confirmation blockchain
+
+  // Metadata supplementaire (JSON)
+  metadata String? // JSON string
+
+  // NOWPayments specifique
+  nowPaymentsId String? // payment_id de NOWPayments
+  actuallyPaid  Decimal? // Montant reellement paye
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sourceId])
+  @@index([status])
+  @@index([paymentDate])
+  @@index([cryptoCurrency])
+  @@index([userEmail])
+  @@index([productType])
+}
+
+model StatusChange {
+  id        String  @id @default(cuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  fromStatus String?
+  toStatus   String
+  reason     String?
+
+  createdAt DateTime @default(now())
+}
+
+// ============= STATISTIQUES AGREGEES =============
+
+model DailyStats {
+  id   String   @id @default(cuid())
+  date DateTime @unique // Date du jour (sans heure)
+
+  // Totaux
+  totalPayments Int     @default(0)
+  totalUsd      Decimal @default(0)
+
+  // Par source (JSON)
+  bySource String @default("{}")
+
+  // Par crypto (JSON)
+  byCrypto String @default("{}")
+
+  // Par type de produit (JSON)
+  byProductType String @default("{}")
+
+  // Par statut (JSON)
+  byStatus String @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MonthlyStats {
+  id        String @id @default(cuid())
+  yearMonth String @unique // Format: "2024-12"
+
+  // Totaux
+  totalPayments Int     @default(0)
+  totalUsd      Decimal @default(0)
+
+  // Par source (JSON)
+  bySource String @default("{}")
+
+  // Par crypto (JSON)
+  byCrypto String @default("{}")
+
+  // Par type de produit (JSON)
+  byProductType String @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============= LOGS API =============
+
+model ApiLog {
+  id String @id @default(cuid())
+
+  sourceId   String?
+  endpoint   String
+  method     String
+  statusCode Int
+
+  requestBody  String? // JSON
+  responseBody String? // JSON
+
+  ipAddress String?
+  userAgent String?
+
+  duration Int? // Duree en ms
+
+  createdAt DateTime @default(now())
+}
